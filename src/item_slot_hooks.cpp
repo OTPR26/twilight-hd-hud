@@ -8035,6 +8035,7 @@ struct HiddenSkillInputState {
     dMenu_Skill_c* menu = nullptr;
     bool dpadUpHeld = false;
     bool dpadDownHeld = false;
+    int selected = 0; // Extended menu selection never enters native seven-element arrays.
 };
 
 HiddenSkillInputState s_hiddenSkillInput;
@@ -8457,9 +8458,58 @@ constexpr const char* kLettersScrollStatePaths[11] = {
     "menu/letters-scroll-state-10.bti",
 };
 
-JGeometry::TBox2<f32> hidden_skill_row_bounds(int index) {
-    const f32 top = 63.0f + static_cast<f32>(index) * 47.0f;
-    return JGeometry::TBox2<f32>(-82.0f, top, 178.0f, top + 42.0f);
+// Essentials 2.8.4 publishes no Skills service. Its observable contract is one
+// extra getSkillNum() entry plus localized message overrides 1730/1731. Its
+// eighth selection is private and its draw hook clones native row six. Do not
+// call its private symbols or put index seven into the game's arrays.
+unsigned hidden_skill_native_count() {
+    constexpr u32 events[] = {339, 338, 340, 341, 342, 343, 344};
+    unsigned count = 0;
+    for (const u32 event : events)
+        count += dComIfGs_isEventBit(dSv_event_flag_c::saveBitLabels[event]) ? 1 : 0;
+    return count;
+}
+
+bool hidden_skill_essentials_entry(dMenu_Skill_c* menu) {
+    if (menu == nullptr || menu->mpArchive == nullptr || menu->mpMenuScreen == nullptr ||
+        svc_host == nullptr || svc_host->get_service == nullptr) return false;
+    const unsigned native = hidden_skill_native_count();
+    if (menu->getSkillNum() != native + 1 || menu->mTotalSkillNum != native + 1)
+        return false; // Unknown additions retain the native fallback.
+    const void* service = nullptr;
+    if (svc_host->get_service(mod_ctx, "com.dusklight.twilit_essentials.collection",
+            1, 0, &service) != MOD_OK || service == nullptr) return false;
+    // Resolve through the host message system, including Essentials' localization.
+    if (menu->mpString == nullptr) return false;
+    auto* probe = static_cast<J2DTextBox*>(menu->mpMenuScreen->search(MULTI_CHAR('hd_hsep')));
+    if (probe == nullptr) {
+        probe = JKR_NEW J2DTextBox(MULTI_CHAR('hd_hsep'),
+            JGeometry::TBox2<f32>(0, 0, 608, 40), nullptr, "", 256,
+            HBIND_LEFT, VBIND_TOP);
+        probe->setFont(mDoExt_getMesgFont());
+        probe->setFontSize(13.5f, 13.5f);
+        probe->hide();
+        menu->mpMenuScreen->appendChild(probe);
+        menu->mpString->getString(1730, probe, nullptr, nullptr, nullptr, 0);
+    }
+    return text_box_string(probe)[0] != '\0';
+}
+
+int hidden_skill_visible_count(dMenu_Skill_c* menu) {
+    return hidden_skill_essentials_entry(menu) ? hidden_skill_native_count() + 1 :
+        std::min<int>(menu->mSkillNum, 7);
+}
+
+int hidden_skill_selected(dMenu_Skill_c* menu) {
+    return hidden_skill_essentials_entry(menu) ?
+        std::clamp(s_hiddenSkillInput.selected, 0, hidden_skill_visible_count(menu) - 1) :
+        std::min<int>(menu->mIndex, 6);
+}
+
+JGeometry::TBox2<f32> hidden_skill_row_bounds(int index, int count) {
+    const f32 pitch = count > 7 ? 41.0f : 47.0f;
+    const f32 top = 63.0f + static_cast<f32>(index) * pitch;
+    return JGeometry::TBox2<f32>(-82.0f, top, 178.0f, top + pitch - 5.0f);
 }
 
 ResTIMG const* hidden_skill_inline_icon_texture(COutFont_c* outFont, u8 type) {
@@ -8515,7 +8565,7 @@ void update_hidden_skill_inline_icons(dMenu_Skill_c* menu, J2DPane* group,
 
 void position_hidden_skill_cursor(dMenu_Skill_c* menu, J2DPane* group) {
     if (menu == nullptr || group == nullptr || menu->mpDrawCursor == nullptr) return;
-    J2DPane* frame = group->search(MULTI_CHAR('hd_hs00') + menu->mIndex);
+    J2DPane* frame = group->search(MULTI_CHAR('hd_hs00') + hidden_skill_selected(menu));
     if (frame == nullptr) return;
     position_cursor_outside_frame(menu->mpDrawCursor, frame, 4.0f, 3.0f);
 }
@@ -8525,9 +8575,13 @@ void position_hidden_skill_cursor(dMenu_Skill_c* menu, J2DPane* group) {
 // original skills have been learned. The fallback is latched to this screen's
 // lifetime so another mod can own paging, descriptions, cursor and input.
 bool hidden_skills_use_native_menu(dMenu_Skill_c* menu) {
-    if (menu == nullptr || menu->mpMenuScreen == nullptr) return false;
+    // Like native _draw(), check the archive before reading screen pointers:
+    // the constructor leaves them uninitialized while the archive mounts.
+    if (menu == nullptr || menu->mpArchive == nullptr) return false;
+    if (menu->mpMenuScreen == nullptr) return false;
     constexpr u64 fallbackTag = MULTI_CHAR('hd_hsfb');
     if (menu->mpMenuScreen->search(fallbackTag) != nullptr) return true;
+    if (hidden_skill_essentials_entry(menu)) return false;
     constexpr u32 nativeEvents[] = {339, 338, 340, 341, 342, 343, 344};
     unsigned nativeCount = 0;
     for (const u32 event : nativeEvents)
@@ -8543,6 +8597,7 @@ bool hidden_skills_use_native_menu(dMenu_Skill_c* menu) {
         overlay->hide();
         if (menu->mpParent != nullptr) menu->mpParent->show();
         if (menu->mpIconScreen != nullptr) menu->mpIconScreen->show();
+        if (menu->mpLetterParent[6] != nullptr) menu->mpLetterParent[6]->show();
         // Native process 0 is the list; reading states deliberately have no A label.
         if (menu->mProcess == 0) menu->setAButtonString(0x40C);
         if (menu->mIndex < 7 && menu->mpLetterParent[menu->mIndex] != nullptr &&
@@ -8554,8 +8609,11 @@ bool hidden_skills_use_native_menu(dMenu_Skill_c* menu) {
 }
 
 void ensure_hidden_skills_overlay(dMenu_Skill_c* menu) {
+    if (menu == nullptr || menu->mpArchive == nullptr) return;
     if (hidden_skills_use_native_menu(menu)) return;
     if (menu == nullptr || menu->mpMenuScreen == nullptr || menu->mpArchive == nullptr) return;
+    const bool extended = hidden_skill_essentials_entry(menu);
+    const int count = hidden_skill_visible_count(menu);
     J2DPane* group = menu->mpMenuScreen->search(MULTI_CHAR('hd_hsov'));
     if (group == nullptr) {
         group = JKR_NEW J2DPane(MULTI_CHAR('hd_hsov'),
@@ -8609,12 +8667,12 @@ void ensure_hidden_skills_overlay(dMenu_Skill_c* menu) {
         ResTIMG const* scrollTexture = menu->field_0x94[0] != nullptr &&
             menu->field_0x94[0]->getTexture(0) != nullptr ?
             menu->field_0x94[0]->getTexture(0)->getTexInfo() : nullptr;
-        for (int index = 0; index < 7; ++index) {
-            const auto bounds = hidden_skill_row_bounds(index);
+        for (int index = 0; index < 8; ++index) {
+            const auto bounds = hidden_skill_row_bounds(index, count);
             addPicture(MULTI_CHAR('hd_hs00') + index, bounds, rowTexture);
             addPicture(MULTI_CHAR('hd_hi00') + index,
                 JGeometry::TBox2<f32>(bounds.i.x + 13.0f, bounds.i.y + 5.0f,
-                    bounds.i.x + 43.0f, bounds.i.y + 37.0f), scrollTexture);
+                    bounds.i.x + 43.0f, bounds.f.y - 5.0f), scrollTexture);
             auto* ordinal = JKR_NEW J2DTextBox(MULTI_CHAR('hd_ho00') + index,
                 JGeometry::TBox2<f32>(bounds.i.x + 51.0f, bounds.i.y + 3.0f,
                     bounds.f.x - 5.0f, bounds.i.y + 20.0f), nullptr,
@@ -8674,14 +8732,16 @@ void ensure_hidden_skills_overlay(dMenu_Skill_c* menu) {
     }
 
     if (menu->mpParent != nullptr) menu->mpParent->hide();
+    // Essentials draws this pane directly from its cursor hook, ignoring the parent.
+    if (extended && menu->mpLetterParent[6] != nullptr) menu->mpLetterParent[6]->hide();
     if (menu->mpIconScreen != nullptr) menu->mpIconScreen->hide();
     menu->setAButtonString(0);
 
     fit_collection_submenu_overlay(group, MULTI_CHAR('hd_hsbg'),
         MULTI_CHAR('hd_hsru'), MULTI_CHAR('hd_hsrl'));
 
-    for (int index = 0; index < 7; ++index) {
-        const bool unlocked = index < menu->mSkillNum;
+    for (int index = 0; index < 8; ++index) {
+        const bool unlocked = index < count;
         J2DPane* framePane = group->search(MULTI_CHAR('hd_hs00') + index);
         auto* frame = as_picture(framePane);
         J2DPane* icon = group->search(MULTI_CHAR('hd_hi00') + index);
@@ -8691,14 +8751,23 @@ void ensure_hidden_skills_overlay(dMenu_Skill_c* menu) {
             if (framePane != nullptr) framePane->show();
             if (icon != nullptr) icon->show();
             if (ordinal != nullptr) {
-                ordinal->setString(96, text_box_string(menu->mpFTagPicture[index][0]));
+                if (extended) {
+                    menu->mpString->getString(index == count - 1 ? 1707 : (index == 6 ? 1732 : 1701 + index),
+                        ordinal, nullptr, nullptr, nullptr, 0);
+                } else {
+                    ordinal->setString(96, text_box_string(menu->mpFTagPicture[index][0]));
+                }
                 ordinal->show();
             }
             if (name != nullptr) {
-                name->setString(96, text_box_string(menu->mpFTagPicture[index][2]));
+                if (extended && index == count - 1) {
+                    menu->mpString->getString(1730, name, nullptr, nullptr, nullptr, 0);
+                } else {
+                    name->setString(96, text_box_string(menu->mpFTagPicture[index][2]));
+                }
                 name->show();
             }
-            const bool selected = index == menu->mIndex;
+            const bool selected = index == hidden_skill_selected(menu);
             if (frame != nullptr) {
                 frame->setBlackWhite(
                     selected ? JUtility::TColor(35, 35, 22, 255) : JUtility::TColor(5, 5, 3, 255),
@@ -8718,17 +8787,25 @@ void ensure_hidden_skills_overlay(dMenu_Skill_c* menu) {
         }
     }
 
-    const int selected = std::min<int>(menu->mIndex, 6);
+    const int selected = hidden_skill_selected(menu);
+    const bool extraSelected = extended && selected == count - 1;
     if (auto* image = as_picture(group->search(MULTI_CHAR('hd_hsim')))) {
-        if (ResTIMG const* texture = resource_texture(s_hiddenSkillPanelResources[selected])) {
+        if (extraSelected) {
+            image->hide(); // No borrowed or misleading vanilla skill artwork.
+        } else if (ResTIMG const* texture = resource_texture(s_hiddenSkillPanelResources[selected])) {
             image->changeTexture(texture, 0);
+            image->show();
         }
     }
     if (auto* name = static_cast<J2DTextBox*>(group->search(MULTI_CHAR('hd_hsdn')))) {
-        name->setString(96, text_box_string(menu->mpFTagPicture[selected][2]));
+        name->move(248.0f, extraSelected ? 104.0f : 278.0f);
+        if (extraSelected) menu->mpString->getString(1730, name, nullptr, nullptr, nullptr, 0);
+        else name->setString(96, text_box_string(menu->mpFTagPicture[selected][2]));
     }
     if (auto* description = static_cast<J2DTextBox*>(group->search(MULTI_CHAR('hd_hsds')))) {
-        menu->mpString->getString(kHiddenSkillDescriptionIds[selected],
+        description->move(250.0f, extraSelected ? 152.0f : 321.0f);
+        description->resize(333.0f, extraSelected ? 220.0f : 76.0f);
+        menu->mpString->getString(extraSelected ? 1731 : kHiddenSkillDescriptionIds[selected],
             description, nullptr, nullptr, nullptr, 0);
         update_hidden_skill_inline_icons(menu, group, description);
     }
@@ -8739,6 +8816,7 @@ void ensure_hidden_skills_overlay(dMenu_Skill_c* menu) {
 
 HookAction before_skill_wait_move(ModContext*, void* args, void*, void*) {
     auto* menu = mods::arg<dMenu_Skill_c*>(args, 0);
+    if (menu == nullptr || menu->mpArchive == nullptr) return HOOK_CONTINUE;
     if (hidden_skills_use_native_menu(menu)) return HOOK_CONTINUE;
     if (menu == nullptr) return HOOK_CONTINUE;
     if (s_hiddenSkillInput.menu != menu) {
@@ -8756,16 +8834,21 @@ HookAction before_skill_wait_move(ModContext*, void* args, void*, void*) {
             menu->mpDrawCursor->offPlayAnime(0);
             menu->mStatus = 3;
         } else {
-            int next = menu->mIndex;
+            const bool extended = hidden_skill_essentials_entry(menu);
+            const int selected = hidden_skill_selected(menu);
+            int next = selected;
             const bool up = dpadUpTrig || (!dpadUpHeld &&
                 menu->mpStick != nullptr && menu->mpStick->checkUpTrigger());
             const bool down = dpadDownTrig || (!dpadDownHeld &&
                 menu->mpStick != nullptr && menu->mpStick->checkDownTrigger());
             if (up && next > 0) --next;
-            if (down && next + 1 < menu->mSkillNum) ++next;
-            if (next != menu->mIndex) {
-                menu->mIndex = static_cast<u8>(next);
-                menu->changeActiveColor();
+            if (down && next + 1 < hidden_skill_visible_count(menu)) ++next;
+            if (next != selected) {
+                if (extended) s_hiddenSkillInput.selected = next;
+                else {
+                    menu->mIndex = static_cast<u8>(next);
+                    menu->changeActiveColor();
+                }
                 Z2GetAudioMgr()->seStart(Z2SE_SY_CURSOR_ITEM, nullptr, 0, 0,
                     1.0f, 1.0f, -1.0f, -1.0f, 0);
             }
@@ -8774,8 +8857,21 @@ HookAction before_skill_wait_move(ModContext*, void* args, void*, void*) {
     return HOOK_SKIP_ORIGINAL;
 }
 
+// Own the extended menu input above wait_move: this avoids competing with
+// Essentials' private eighth-row selection and is independent of hook order.
+HookAction before_skill_move(ModContext* ctx, void* args, void* result, void* user) {
+    auto* menu = mods::arg<dMenu_Skill_c*>(args, 0);
+    if (!hidden_skill_essentials_entry(menu) || hidden_skills_use_native_menu(menu))
+        return HOOK_CONTINUE;
+    before_skill_wait_move(ctx, args, result, user);
+    return HOOK_SKIP_ORIGINAL;
+}
+
 void after_skill_create(ModContext*, void* args, void*, void*) {
     auto* menu = mods::arg<dMenu_Skill_c*>(args, 0);
+    s_hiddenSkillInput = {};
+    s_hiddenSkillInput.menu = menu;
+    if (menu == nullptr || menu->mpArchive == nullptr) return;
     if (hidden_skills_use_native_menu(menu)) return;
     if (menu != nullptr) {
         apply_collection_submenu_button_layout(menu->mpIconScreen,
@@ -8786,6 +8882,7 @@ void after_skill_create(ModContext*, void* args, void*, void*) {
 
 void after_skill_move(ModContext*, void* args, void*, void*) {
     auto* menu = mods::arg<dMenu_Skill_c*>(args, 0);
+    if (menu == nullptr || menu->mpArchive == nullptr) return;
     if (hidden_skills_use_native_menu(menu)) return;
     if (menu == nullptr) return;
     ensure_hidden_skills_overlay(menu);
@@ -8795,7 +8892,7 @@ void after_skill_move(ModContext*, void* args, void*, void*) {
     s_menuPointerBeginContext(dusk::menu_pointer::Context::Collection);
     const auto& pointer = s_menuPointerState();
     if (!pointer.valid) return;
-    for (int index = 0; index < menu->mSkillNum; ++index) {
+    for (int index = 0; index < hidden_skill_visible_count(menu); ++index) {
         J2DPane* row = menu->mpMenuScreen != nullptr ?
             menu->mpMenuScreen->search(MULTI_CHAR('hd_hs00') + index) : nullptr;
         const auto bounds = collection_submenu_global_bounds(row);
@@ -8803,9 +8900,12 @@ void after_skill_move(ModContext*, void* args, void*, void*) {
             pointer.y < bounds.i.y || pointer.y > bounds.f.y) continue;
         s_menuPointerSetHoverTarget(
             static_cast<dusk::menu_pointer::TargetId>(0x700 + index));
-        if (menu->mIndex != index) {
-            menu->mIndex = static_cast<u8>(index);
-            menu->changeActiveColor();
+        if (hidden_skill_selected(menu) != index) {
+            if (hidden_skill_essentials_entry(menu)) s_hiddenSkillInput.selected = index;
+            else {
+                menu->mIndex = static_cast<u8>(index);
+                menu->changeActiveColor();
+            }
         }
         s_menuPointerConsumeClick();
         break;
@@ -9275,6 +9375,7 @@ HookAction before_fishing_draw(ModContext*, void* args, void*, void*) {
 
 HookAction before_skill_draw(ModContext*, void* args, void*, void*) {
     auto* menu = mods::arg<dMenu_Skill_c*>(args, 0);
+    if (menu == nullptr || menu->mpArchive == nullptr) return HOOK_CONTINUE;
     if (hidden_skills_use_native_menu(menu)) return HOOK_CONTINUE;
     ensure_hidden_skills_overlay(menu);
     refresh_collect_prompt_width(menu != nullptr ? menu->mpIconScreen : nullptr);
@@ -12275,6 +12376,7 @@ ModResult install_item_slot_hooks(ModError* error) {
     ADD_POST(SkillCreateHook, after_skill_create, "hidden skills menu buttons");
     ADD_PRE(SkillWaitMoveHook, before_skill_wait_move,
         "hidden skills single-page input");
+    ADD_PRE(SkillMoveHook, before_skill_move, "extended hidden skills input ownership");
     ADD_POST(SkillMoveHook, after_skill_move, "hidden skills HD layout and touch");
     ADD_PRE(SkillDrawHook, before_skill_draw, "hidden skills responsive buttons");
     ADD_POST(InsectCreateHook, after_insect_create, "golden bugs menu buttons");

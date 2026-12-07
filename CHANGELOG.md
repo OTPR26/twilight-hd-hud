@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.7.8 - 2026-12-07
+
+- Fixed a crash when opening the Skills menu.
+- Added support for Twilit Essentials’ Flurry Rush within the Twilight HD Skills layout, including its description and styled button icons.
+
 ## v2.7.7 - 2026-11-24
 
 - Fixed soup acquisition text overflowing its message box.

@@ -18,7 +18,7 @@ move = source.split("void after_skill_move(", 1)[1].split(
     "constexpr const char* kGoldenBugTextureNames", 1
 )[0]
 
-assert "menu->mSkillNum" in overlay
+assert "hidden_skill_visible_count(menu)" in overlay
 assert "menu->mpFTagPicture[index][0]" in overlay
 assert "menu->mpFTagPicture[index][2]" in overlay
 assert "position_hidden_skill_cursor(menu, group)" in overlay
@@ -36,7 +36,7 @@ assert "update_menu_face_button(menu->mpMenuScreen, MULTI_CHAR('hd_hsab'), true)
 assert "update_menu_face_button(menu->mpMenuScreen, MULTI_CHAR('hd_hsbb'), false)" in overlay
 assert "fit_collection_submenu_overlay(group, MULTI_CHAR('hd_hsbg')" in overlay
 assert 'collection_submenu_global_bounds(row)' in move
-assert "JGeometry::TBox2<f32>(-82.0f, top, 178.0f, top + 42.0f)" in source
+assert "JGeometry::TBox2<f32>(-82.0f, top, 178.0f, top + pitch - 5.0f)" in source
 assert "getTrigA" not in wait
 assert "mDoCPd_c::getHoldUp(PAD_1)" in wait
 assert "mDoCPd_c::getHoldDown(PAD_1)" in wait
