@@ -59,13 +59,13 @@ struct Input {int value=0, selected=0; dMenu_Skill_c* menu=nullptr; bool dpadUpH
 constexpr int MOD_OK=0;
 void* mod_ctx=nullptr;
 bool essentialsLoaded=false;
-int get_service(void*, const char* id, int major, int minor, const void** out) {
+int mock_get_service(void*, const char* id, int major, int minor, const void** out) {
     assert(std::strcmp(id,"com.dusklight.twilit_essentials.collection")==0);
     assert(major==1 && minor==0);
     *out=essentialsLoaded ? &essentialsLoaded : nullptr;
     return essentialsLoaded ? MOD_OK : 1;
 }
-struct Host {decltype(&get_service) get_service;} host{get_service};
+struct Host {decltype(&mock_get_service) get_service;} host{mock_get_service};
 Host* svc_host=&host;
 '''
 fixture += source[source.index('unsigned hidden_skill_native_count('):source.index('JGeometry::TBox2<f32> hidden_skill_row_bounds(')]
