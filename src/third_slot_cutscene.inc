@@ -1,7 +1,9 @@
 HookAction before_set_select_item_index(ModContext*, void* args, void*, void*) {
     const int index = mods::arg<int>(args, 0);
     const u8 slot = mods::arg<u8>(args, 1);
-    if (index != kZItemSlot || !daPy_py_c::checkNowWolf() || !dComIfGp_event_runCheck())
+    // The host can set item slots before Link has been created.
+    if (index != kZItemSlot || dComIfGp_getLinkPlayer() == nullptr ||
+        !daPy_py_c::checkNowWolf() || !dComIfGp_event_runCheck())
         return HOOK_CONTINUE;
     const u8 previous = dComIfGs_getSelectItemIndex(index);
     // Wolf events reuse the third-slot field for scent, including an empty scent.
