@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.7.9 - 2026-12-29
+
+- Restored the original A-button text position on standard displays while keeping the spacing fixes for ultrawide displays and larger text sizes.
+
 ## v2.7.8 - 2026-12-07
 
 - Fixed a crash when opening the Skills menu.

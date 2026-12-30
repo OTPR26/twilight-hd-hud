@@ -4226,9 +4226,15 @@ void separate_diamond_action_label(dMeter2Draw_c* meter) {
     const f32 faceRight = (buttonTop.x + buttonBottom.x) * 0.5f +
         canvas * action_prompt_layout::kFaceCoverage * 0.5f;
     const f32 faceWidth = canvas * action_prompt_layout::kFaceCoverage;
+    const f32 rightLimit = mDoGph_gInf_c::getMaxXF() - faceWidth * 0.30f;
+    // Preserve the authored A-label offset on ordinary displays, including
+    // larger button diamonds. Allow a pixel for rounded 16:9 viewports.
+    const bool ultrawide = mDoGph_gInf_c::getWidthF() >
+        mDoGph_gInf_c::getHeightF() * (16.0f / 9.0f) + 1.0f;
+    if (!ultrawide && hud_scales().actionText <= 1.001f && left + width <= rightLimit)
+        return;
     const f32 desiredLeft = action_prompt_layout::bounded_label_left(left,
-        faceRight - faceWidth, faceRight, faceWidth, width,
-        mDoGph_gInf_c::getMaxXF() - faceWidth * 0.30f);
+        faceRight - faceWidth, faceRight, faceWidth, width, rightLimit);
     const f32 delta = desiredLeft - left;
     if (std::abs(delta) > 0.001f)
         shift_action_pane(meter->mpTextA->getPanePtr(), delta, 0.0f);

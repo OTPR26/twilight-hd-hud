@@ -15,8 +15,14 @@ struct J2DPane {float left=0,right=100,scale=1,shift=0;};
 struct J2DTextBox:J2DPane {struct TFontSize{float mSizeX,mSizeY;};JUTFont font;float size=20;int binding=HBIND_LEFT;
  JUTFont* getFont(){return &font;}void getFontSize(TFontSize& f){f={size,size};}
  float getCharSpace(){return 0;}int getHBinding(){return binding;}};
-float screenRight=5000;
-struct mDoGph_gInf_c {static float getMaxXF(){return screenRight;}};
+float screenRight=5000, viewportWidth=1050;
+struct mDoGph_gInf_c {
+ static float getMaxXF(){return screenRight;}
+ static float getWidthF(){return viewportWidth;}
+ static float getHeightF(){return 448;}
+};
+struct Scales { float actionText=1; } scales;
+Scales hud_scales(){return scales;}
 J2DPane* first_picture_pane(J2DPane* p){return p;}
 const char* label="Next";const char* text_box_string(J2DTextBox*){return label;}
 struct CPaneMgr {J2DPane* pane=nullptr;J2DPane* getPanePtr(){return pane;}
@@ -26,10 +32,35 @@ struct dMeter2Draw_c {CPaneMgr* mpButtonA=nullptr;CPaneMgr* mpTextA=nullptr;CPan
 '''
 checks=r'''
 int main(){
+ for(float parent:{1.f,1.15f,1.25f}) {
+  J2DPane button;button.left=600;button.right=600+88*parent;
+  J2DTextBox text;text.left=600+78*parent;text.right=text.left+100;
+  CPaneMgr bm,tm;bm.pane=&button;tm.pane=&text;
+  dMeter2Draw_c meter;meter.mpButtonA=&bm;meter.mpTextA=&tm;meter.mpAText[0]=&tm;
+  label="Roll";
+  for(float width:{608.f,796.f,797.f}){
+   viewportWidth=width;
+   separate_diamond_action_label(&meter);
+   assert(text.shift==0);
+  }
+  scales.actionText=1.25f;
+  text.size=25;
+  separate_diamond_action_label(&meter);
+  assert(text.shift>0);
+  scales.actionText=1;
+  text.shift=0;
+  screenRight=text.left+20;
+  separate_diamond_action_label(&meter);
+  assert(text.left+text.shift+50<button.left);
+  screenRight=5000;
+ }
+ label="Next";
+ for(float width:{1050.f,1593.f})
  for(float anchor:{400.f,700.f,1200.f,2000.f})
  for(float parent:{0.5f,1.f,1.25f,2.f})
  for(float size:{10.f,20.f,25.f,40.f})
  for(int binding:{HBIND_CENTER,HBIND_RIGHT,HBIND_LEFT}) {
+  viewportWidth=width;
   J2DPane button;button.left=anchor;button.right=anchor+88*parent;
   J2DTextBox text;text.left=anchor+20*parent;text.right=text.left+80*parent;
   text.scale=parent;text.size=size;text.binding=binding;

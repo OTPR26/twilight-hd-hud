@@ -1,2 +1,1 @@
-- Fixed a crash when opening the Skills menu.
-- Added support for Twilit Essentials’ Flurry Rush within the Twilight HD Skills layout, including its description and styled button icons.
+- Restored the original A-button text position on standard displays while keeping the spacing fixes for ultrawide displays and larger text sizes.
