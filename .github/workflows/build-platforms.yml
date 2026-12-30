@@ -139,18 +139,12 @@ jobs:
       - name: Install Ninja
         run: choco install ninja --no-progress -y
 
-      - name: Download Nightly 402 Windows SDK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download 35071586760 --repo TwilitRealm/dusklight -n dusklight-v1.4.1-402-win32-msvc-${{ matrix.arch }} -D host-sdk
-
       - name: Configure
         shell: pwsh
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
           -DDUSK_DIR="$env:GITHUB_WORKSPACE/dusklight"
-          -DDUSK_GAME_EXE="$env:GITHUB_WORKSPACE/host-sdk/sdk/windows-${{ matrix.sdk_arch }}.lib"
 
       - name: Build package
         run: cmake --build build
@@ -186,21 +180,12 @@ jobs:
       - name: Install build tools
         run: brew install cmake ninja
 
-      - name: Download macOS link stub
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p build-stubs
-          gh run download 35071586760 --repo TwilitRealm/dusklight -n dusklight-v1.4.1-402-macos-appleclang-${{ matrix.arch }} -D host-sdk
-          cp host-sdk/sdk/stub-macos-${{ matrix.arch }} build-stubs/stub-macos-${{ matrix.arch }}
-
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
           -DDUSK_DIR="${GITHUB_WORKSPACE}/dusklight"
           -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }}
-          -DDUSK_GAME_EXE="${GITHUB_WORKSPACE}/build-stubs/stub-macos-${{ matrix.arch }}"
 
       - name: Build package
         run: cmake --build build
@@ -232,14 +217,6 @@ jobs:
           sudo apt-get install -y ninja-build
           "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 
-      - name: Download Android link stub
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p build-stubs
-          gh run download 35071586760 --repo TwilitRealm/dusklight -n dusklight-v1.4.1-402-android-arm64 -D host-sdk
-          cp host-sdk/sdk/stub-android-aarch64.so build-stubs/stub-android-aarch64.so
-
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
@@ -248,7 +225,6 @@ jobs:
           -DCMAKE_TOOLCHAIN_FILE="${ANDROID_SDK_ROOT}/ndk/28.2.13676358/build/cmake/android.toolchain.cmake"
           -DANDROID_ABI=arm64-v8a
           -DANDROID_PLATFORM=android-28
-          -DDUSK_GAME_EXE="${GITHUB_WORKSPACE}/build-stubs/stub-android-aarch64.so"
 
       - name: Build package
         run: cmake --build build
@@ -326,12 +302,10 @@ jobs:
 
       - name: Prepare Apple link stubs
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p build-stubs
-          gh run download 35071586760 --repo TwilitRealm/dusklight -n dusklight-v1.4.1-402-ios-appleclang-arm64 -D host-sdk
-          cp host-sdk/sdk/stub-ios-arm64 build-stubs/stub-ios-arm64
+          curl -L --fail --output build-stubs/stub-ios-arm64 \
+            https://github.com/encounter/dusklight/releases/download/sdk/stub-ios-arm64
           curl -L --fail --output build-stubs/symgen \
             https://github.com/encounter/symgen/releases/download/v1.3.2/symgen-macos-arm64
           chmod +x build-stubs/symgen
